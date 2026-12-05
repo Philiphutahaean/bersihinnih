@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  RECEIVED
+  QUEUED
+  CLEANING
+  QUALITY_CHECK
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum HandoverMethod {
+  DROPOFF
+  PICKUP
+}
+
+enum PaymentMethod {
+  QRIS
+  BANK_TRANSFER
+  CASH
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  emailVerified DateTime?
+  image        String?
+  passwordHash String?
+  role         UserRole @default(STAFF)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  accounts     Account[]
+  sessions     Session[]
+  activityLogs ActivityLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+}
+
+model Service {
+  id          String      @id @default(cuid())
+  name        String
+  slug        String      @unique
+  description String      @db.Text
+  price       Int
+  imageUrl    String?
+  features    String[]    @default([])
+  tone        String      @default("mint")
+  isPopular   Boolean     @default(false)
+  sortOrder   Int         @default(0)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  orderItems  OrderItem[]
+
+  @@index([isActive, sortOrder])
+}
+
+model Order {
+  id             String          @id @default(cuid())
+  bookingNumber  String          @unique
+  customerId     String
+  status         OrderStatus     @default(PENDING_PAYMENT)
+  handoverMethod HandoverMethod
+  pickupAddress  String?         @db.Text
+  scheduledAt    DateTime?
+  subtotal       Int
+  pickupFee      Int             @default(0)
+  discount       Int             @default(0)
+  total          Int
+  promoId        String?
+  promoCode      String?
+  customerNote   String?         @db.Text
+  receivedAt     DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  customer       Customer        @relation(fields: [customerId], references: [id])
+  promo          Promo?          @relation(fields: [promoId], references: [id], onDelete: SetNull)
+  items          OrderItem[]
+  payments       Payment[]
+  trackingEvents TrackingEvent[]
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@index([promoId])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  serviceId String
+  shoeType  String
+  shoeBrand String?
+  quantity  Int     @default(1)
+  photoUrl  String?
+  careNotes String? @db.Text
+  unitPrice Int
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id])
+
+  @@index([orderId])
+  @@index([serviceId])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  method            PaymentMethod
+  status            PaymentStatus @default(UNPAID)
+  amount            Int
+  provider          String?
+  providerReference String?       @unique
+  paymentUrl        String?
+  qrCodeUrl         String?
+  proofUrl          String?
+  rawPayload        Json?
+  expiresAt         DateTime?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+}
+
+model TrackingEvent {
+  id          String      @id @default(cuid())
+  orderId     String
+  status      OrderStatus
+  title       String
+  description String?     @db.Text
+  createdAt   DateTime    @default(now())
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+model BlogPost {
+  id          String    @id @default(cuid())
+  title       String
+  slug        String    @unique
+  category    String    @default("SHOE CARE")
+  readLabel   String    @default("Tips perawatan")
+  excerpt     String    @db.Text
+  content     String    @db.Text
+  coverImage  String?
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isPublished, publishedAt])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model StoreSetting {
+  id             String   @id @default("default")
+  storeName      String   @default("Bersihinnih")
+  storeAddress   String?  @db.Text
+  storeLat       Float?
+  storeLng       Float?
+  pickupFee      Int      @default(0)
+  whatsappNumber    String?
+  instagramUrl      String?
+  operatingHours    String?
+  qrisStaticPayload String?  @db.Text
+  qrisMerchantName  String?
+  updatedAt         DateTime @updatedAt
+}
+
+model Promo {
+  id            String       @id @default(cuid())
+  code          String       @unique
+  title         String
+  bannerText    String
+  badgeLabel    String       @default("PROMO AKTIF")
+  discountType  DiscountType @default(PERCENT)
+  discountValue Int
+  maxDiscount   Int?
+  minOrder      Int          @default(0)
+  maxUses       Int?
+  usedCount     Int          @default(0)
+  startsAt      DateTime?
+  endsAt        DateTime?
+  isActive      Boolean      @default(true)
+  showInBanner  Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  orders        Order[]
+
+  @@index([isActive, showInBanner])
+}
+
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  @@unique([identifier, token])
+}
