@@ -2,31 +2,31 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import path from "path";
 import { mkdir, writeFile } from "fs/promises";
+import { put } from "@vercel/blob";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
-function detectImageExtension(buffer: Buffer): "jpg" | "png" | "webp" | null {
+function detectImageType(
+  buffer: Buffer,
+): { ext: "jpg" | "png" | "webp"; contentType: string } | null {
   if (buffer.length < 12) return null;
-  // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return "jpg";
+    return { ext: "jpg", contentType: "image/jpeg" };
   }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     buffer[0] === 0x89 &&
     buffer[1] === 0x50 &&
     buffer[2] === 0x4e &&
     buffer[3] === 0x47
   ) {
-    return "png";
+    return { ext: "png", contentType: "image/png" };
   }
-  // WEBP: RIFF....WEBP
   if (
     buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
     buffer.subarray(8, 12).toString("ascii") === "WEBP"
   ) {
-    return "webp";
+    return { ext: "webp", contentType: "image/webp" };
   }
   return null;
 }
@@ -65,15 +65,26 @@ export async function POST(request: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const ext = detectImageExtension(buffer);
-  if (!ext) {
+  const detected = detectImageType(buffer);
+  if (!detected) {
     return NextResponse.json(
       { error: "Format gambar harus JPG, PNG, atau WebP yang valid." },
       { status: 400 },
     );
   }
 
-  const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${ext}`;
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${detected.ext}`;
+
+  // Use Vercel Blob when configured (production/Vercel Serverless)
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    const blob = await put(`uploads/${filename}`, buffer, {
+      access: "public",
+      contentType: detected.contentType,
+    });
+    return NextResponse.json({ url: blob.url }, { status: 201 });
+  }
+
+  // Fallback to local filesystem in local development
   const uploadsDir = path.join(process.cwd(), "public", "uploads");
   await mkdir(uploadsDir, { recursive: true });
   await writeFile(path.join(uploadsDir, filename), buffer);
