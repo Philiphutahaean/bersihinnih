@@ -75,13 +75,41 @@ export async function POST(request: Request) {
 
   const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${detected.ext}`;
 
-  // Use Vercel Blob when configured (production/Vercel Serverless)
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    const blob = await put(`uploads/${filename}`, buffer, {
-      access: "public",
-      contentType: detected.contentType,
-    });
-    return NextResponse.json({ url: blob.url }, { status: 201 });
+  // Auto-detect Vercel Blob token (default BLOB_READ_WRITE_TOKEN or prefixed *_READ_WRITE_TOKEN)
+  const blobToken =
+    process.env.BLOB_READ_WRITE_TOKEN ||
+    Object.entries(process.env).find(
+      ([key, val]) =>
+        key.endsWith("_READ_WRITE_TOKEN") &&
+        typeof val === "string" &&
+        val.startsWith("vercel_blob_rw_"),
+    )?.[1];
+
+  if (blobToken) {
+    try {
+      const blob = await put(`uploads/${filename}`, buffer, {
+        access: "public",
+        contentType: detected.contentType,
+        token: blobToken,
+      });
+      return NextResponse.json({ url: blob.url }, { status: 201 });
+    } catch (error) {
+      console.error("Vercel Blob upload error:", error);
+      return NextResponse.json(
+        { error: "Gagal mengunggah gambar ke Vercel Blob. Coba lagi." },
+        { status: 500 },
+      );
+    }
+  }
+
+  if (process.env.VERCEL === "1") {
+    return NextResponse.json(
+      {
+        error:
+          "Storage Vercel Blob belum terhubung ke deployment ini. Hubungkan Blob store ke project lalu Redeploy.",
+      },
+      { status: 500 },
+    );
   }
 
   // Fallback to local filesystem in local development
